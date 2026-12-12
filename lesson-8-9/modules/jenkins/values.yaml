@@ -1,0 +1,45 @@
+controller:
+  admin:
+    username: admin
+    createSecret: true
+
+  serviceType: ClusterIP
+  servicePort: 8080
+
+  numExecutors: 0
+
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "1000m"
+      memory: "1536Mi"
+
+  javaOpts: "-Xms256m -Xmx1024m"
+
+  JCasC:
+    defaultConfig: true
+
+agent:
+  enabled: true
+
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "256Mi"
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+
+serviceAccountAgent:
+  create: true
+  name: jenkins-agent
+
+persistence:
+  enabled: true
+  storageClass: jenkins-gp3
+  size: 10Gi
+
+rbac:
+  create: true

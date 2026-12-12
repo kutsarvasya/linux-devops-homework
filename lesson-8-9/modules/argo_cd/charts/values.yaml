@@ -1,0 +1,20 @@
+repositories:
+  - name: django-gitops
+    url: https://github.com/kutsarvasya/django-gitops.git
+    type: git
+
+applications:
+  - name: django-app
+    project: default
+    repoURL: https://github.com/kutsarvasya/django-gitops.git
+    targetRevision: main
+    path: charts/django-app
+    destination:
+      server: https://kubernetes.default.svc
+      namespace: django-app
+    syncPolicy:
+      automated:
+        prune: true
+        selfHeal: true
+      syncOptions:
+        - CreateNamespace=true
