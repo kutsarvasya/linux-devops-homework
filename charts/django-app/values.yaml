@@ -1,0 +1,30 @@
+image:
+  repository: "final-project-django"
+  tag: "local"
+
+containerPort: 8000
+
+service:
+  type: ClusterIP
+  port: 80
+
+config:
+  DJANGO_DEBUG: "false"
+  DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1"
+  POSTGRES_PORT: "5432"
+  POSTGRES_SSLMODE: "verify-full"
+
+existingSecret: django-app-secrets
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 384Mi
+
+autoscaling:
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70

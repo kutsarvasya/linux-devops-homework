@@ -1,0 +1,119 @@
+pipeline {
+    agent {
+        kubernetes {
+            yamlFile 'Django/jenkins-agent.yaml'
+        }
+    }
+
+    options {
+        skipDefaultCheckout(true)
+        disableConcurrentBuilds()
+        timeout(time: 30, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+    }
+
+    triggers {
+        pollSCM('H/5 * * * *')
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                script {
+                    def scmVars = checkout scm
+                    env.IMAGE_TAG = "${scmVars.GIT_COMMIT.take(12)}-${env.BUILD_NUMBER}"
+                }
+
+                echo "Image tag: ${env.IMAGE_TAG}"
+
+                sh '''
+                    set -eu
+
+                    test -f Django/Dockerfile
+                    test -f Django/app/manage.py
+                    test -f Django/app/requirements.txt
+                    test -f Django/.dockerignore
+                '''
+            }
+        }
+
+        stage('Build and Push to ECR') {
+            steps {
+                container(name: 'kaniko', shell: '/busybox/sh') {
+                    sh '''#!/busybox/sh
+                        set -eu
+
+                        test -n "$ECR_REPOSITORY"
+                        test -n "$AWS_REGION"
+                        test -n "$IMAGE_TAG"
+
+                        /kaniko/executor \\
+                          --context="dir://$WORKSPACE/Django" \\
+                          --dockerfile="$WORKSPACE/Django/Dockerfile" \\
+                          --destination="$ECR_REPOSITORY:$IMAGE_TAG" \\
+                          --cache=false
+                    '''
+                }
+            }
+        }
+
+        stage('Update GitOps Repository') {
+            steps {
+                container('git') {
+                    dir('gitops') {
+                        withCredentials([
+                            gitUsernamePassword(
+                                credentialsId: 'github-gitops',
+                                gitToolName: 'Default'
+                            )
+                        ]) {
+                            sh '''
+                                set -eu
+
+                                test -n "$GITOPS_REPO"
+                                test -n "$GITOPS_BRANCH"
+                                test -n "$VALUES_FILE"
+                                test -n "$ECR_REPOSITORY"
+                                test -n "$IMAGE_TAG"
+
+                                git clone --single-branch \\
+                                  --branch "$GITOPS_BRANCH" \\
+                                  "$GITOPS_REPO" .
+
+                                git config user.name "Jenkins CI"
+                                git config user.email "jenkins@localhost"
+
+                                test -f "$VALUES_FILE"
+
+                                sed -i "/^image:$/,/^[^[:space:]]/s|^  repository: .*|  repository: '$ECR_REPOSITORY'|" "$VALUES_FILE"
+
+                                sed -i "/^image:$/,/^[^[:space:]]/s|^  tag: .*|  tag: '$IMAGE_TAG'|" "$VALUES_FILE"
+
+                                grep -Fxq "  repository: '$ECR_REPOSITORY'" "$VALUES_FILE"
+                                grep -Fxq "  tag: '$IMAGE_TAG'" "$VALUES_FILE"
+
+                                git add -- "$VALUES_FILE"
+                                git diff --cached --check
+
+                                git commit -m "Deploy Django $IMAGE_TAG"
+
+                                git push origin HEAD:"$GITOPS_BRANCH"
+                            '''
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo "Image published successfully: ${env.IMAGE_TAG}"
+            echo 'GitOps repository updated successfully.'
+        }
+
+        failure {
+            echo 'Pipeline failed. Check the build logs.'
+        }
+    }
+}

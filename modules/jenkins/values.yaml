@@ -1,0 +1,87 @@
+controller:
+  admin:
+    username: admin
+    createSecret: true
+
+  serviceType: ClusterIP
+  servicePort: 8080
+
+  numExecutors: 0
+
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "1000m"
+      memory: "1536Mi"
+
+  javaOpts: "-Xms256m -Xmx1024m"
+
+  additionalPlugins:
+    - "job-dsl:3759.v91c1108cc4dd"
+
+  additionalExistingSecrets:
+    - name: github-gitops
+      keyName: username
+    - name: github-gitops
+      keyName: token
+
+  JCasC:
+    defaultConfig: true
+    configScripts:
+      gitops-credentials: |
+        credentials:
+          system:
+            domainCredentials:
+              - credentials:
+                  - usernamePassword:
+                      scope: GLOBAL
+                      id: "github-gitops"
+                      description: "GitHub access for Django GitOps"
+                      username: "${github-gitops-username}"
+                      password: "${github-gitops-token}"
+
+      django-pipeline: |
+        jobs:
+          - script: |
+              pipelineJob('django-ci-cd') {
+                description('Build Django, push to ECR and update GitOps')
+                definition {
+                  cpsScm {
+                    scm {
+                      git {
+                        remote {
+                          url('https://github.com/kutsarvasya/linux-devops-homework.git')
+                        }
+                        branch('*/final-project')
+                      }
+                    }
+                    scriptPath('Django/Jenkinsfile')
+                    lightweight(true)
+                  }
+                }
+              }
+
+agent:
+  enabled: true
+
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "256Mi"
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+
+serviceAccountAgent:
+  create: true
+  name: jenkins-agent
+
+persistence:
+  enabled: true
+  storageClass: jenkins-gp3
+  size: 10Gi
+
+rbac:
+  create: true

@@ -1,0 +1,67 @@
+name: final-project-local
+
+x-db-env: &db-env
+  POSTGRES_DB: appdb
+  POSTGRES_USER: django
+  POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Missing POSTGRES_PASSWORD}"
+
+x-django: &django
+  image: final-project-django:local
+  pull_policy: never
+  environment:
+    <<: *db-env
+    POSTGRES_HOST: db
+    POSTGRES_PORT: "5432"
+    POSTGRES_SSLMODE: disable
+    DJANGO_SECRET_KEY: "${DJANGO_SECRET_KEY:?Missing DJANGO_SECRET_KEY}"
+    DJANGO_DEBUG: "false"
+    DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1"
+    APP_VERSION: local
+
+services:
+  db:
+    image: postgres:16
+    environment: *db-env
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  migrate:
+    <<: *django
+
+    command: ["python", "manage.py", "migrate", "--noinput"]
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    <<: *django
+    build: .
+
+    ports:
+      - "127.0.0.1:8000:8000"
+
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready/', timeout=6).close()"
+      interval: 10s
+      timeout: 8s
+      retries: 6
+      start_period: 10s
+
+volumes:
+  postgres_data:
